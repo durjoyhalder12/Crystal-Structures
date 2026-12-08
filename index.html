@@ -1,0 +1,1724 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>14 Bravais Lattices — Interactive 3D Crystallography</title>
+
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <!-- Three.js ES Module Import Map -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --bg-canvas: #f4f6fa;
+      --bg-panel: rgba(255, 255, 255, 0.92);
+      --bg-dock: rgba(255, 255, 255, 0.95);
+      --border-subtle: rgba(15, 23, 42, 0.12);
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+    }
+    html.dark {
+      --bg-canvas: #0b1120;
+      --bg-panel: rgba(15, 23, 42, 0.88);
+      --bg-dock: rgba(15, 23, 42, 0.94);
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --text-primary: #f8fafc;
+      --text-secondary: #94a3b8;
+    }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: 'Inter', system-ui, sans-serif;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Custom subtle scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: rgba(148, 163, 184, 0.55);
+    }
+
+    /* Glassmorphic UI panels */
+    .glass-panel {
+      background: var(--bg-panel);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid var(--border-subtle);
+    }
+
+    /* Weightier elevated bottom dock */
+    .bottom-dock {
+      background: var(--bg-dock);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid var(--border-subtle);
+      box-shadow: 0 18px 42px -12px rgba(2, 6, 23, 0.35), 0 4px 14px -2px rgba(2, 6, 23, 0.15);
+    }
+    html.dark .bottom-dock {
+      box-shadow: 0 22px 48px -10px rgba(0, 0, 0, 0.7), 0 0 0 1px rgba(148, 163, 184, 0.12);
+    }
+
+    /* Fixed full-screen WebGL canvas */
+    #webgl-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 0;
+      touch-action: none;
+    }
+
+    /* Gallery overlay sits above canvas, with transparent 3D slots */
+    #gallery-overlay {
+      position: fixed;
+      inset: 0;
+      top: 56px;
+      z-index: 20;
+      overflow-y: auto;
+      pointer-events: auto;
+    }
+
+    .gallery-card {
+      transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+    }
+    .gallery-card:hover {
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body class="transition-colors duration-200">
+  <!-- Single Shared WebGL Canvas for both Inspector & All-14 Gallery -->
+  <canvas id="webgl-canvas"></canvas>
+
+  <!-- Top Navigation Header -->
+  <header class="fixed top-0 left-0 right-0 h-14 z-40 glass-panel border-t-0 border-x-0 px-3 sm:px-5 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <!-- Mobile Sidebar Toggle -->
+      <button id="btn-sidebar-toggle" title="Toggle Lattice List" class="lg:hidden p-2 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/80 transition">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+        </svg>
+      </button>
+
+      <!-- Brand Icon -->
+      <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center shadow-sm shrink-0">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3z" />
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 12l8-4.5M12 12v9M12 12L4 7.5" />
+        </svg>
+      </div>
+      <div class="truncate">
+        <h1 class="text-sm sm:text-base font-bold tracking-tight leading-tight truncate">14 Bravais Lattices</h1>
+        <p class="text-[11px] text-slate-500 dark:text-slate-400 hidden sm:block leading-tight">7 Crystal Systems • Interactive 3D WebGL Crystallography</p>
+      </div>
+    </div>
+
+    <!-- Center Mode Switcher -->
+    <div class="flex items-center bg-slate-200/75 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-300/60 dark:border-slate-700/60">
+      <button id="btn-mode-inspector" class="px-3 py-1 rounded-lg text-xs font-semibold transition-all bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm">
+        Inspector
+      </button>
+      <button id="btn-mode-gallery" class="px-3 py-1 rounded-lg text-xs font-semibold transition-all text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+        All-14 Gallery <span class="hidden md:inline opacity-60 font-mono ml-0.5">[G]</span>
+      </button>
+    </div>
+
+    <!-- Right Controls: Prev/Next & Theme -->
+    <div class="flex items-center gap-1.5">
+      <div id="header-nav-arrows" class="hidden sm:flex items-center gap-1 mr-1">
+        <button id="btn-prev" title="Previous Lattice (Left Arrow)" class="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/80 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" /></svg>
+        </button>
+        <span id="lattice-counter" class="text-xs font-mono font-medium text-slate-500 dark:text-slate-400 w-10 text-center">1/14</span>
+        <button id="btn-next" title="Next Lattice (Right Arrow)" class="p-1.5 rounded-lg hover:bg-slate-200/70 dark:hover:bg-slate-800/80 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" /></svg>
+        </button>
+      </div>
+
+      <!-- Theme Toggle -->
+      <button id="btn-theme" title="Toggle Light / Dark Theme & 3D Background" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-200/80 dark:bg-slate-800/90 hover:bg-slate-300/80 dark:hover:bg-slate-700/90 border border-slate-300/70 dark:border-slate-700/70 text-xs font-semibold transition shadow-sm">
+        <svg id="icon-sun" class="w-4 h-4 hidden dark:block text-amber-400" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <circle cx="12" cy="12" r="4" />
+          <path stroke-linecap="round" d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32l1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32l1.41-1.41" />
+        </svg>
+        <svg id="icon-moon" class="w-4 h-4 block dark:hidden text-indigo-600" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 12.79A9 9 0 1111.21 3 7 7 0 0021 12.79z" />
+        </svg>
+        <span id="theme-label" class="hidden sm:inline">Light</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- INSPECTOR UI OVERLAY -->
+  <div id="inspector-ui" class="fixed inset-0 top-14 z-10 pointer-events-none flex flex-col justify-between p-3 sm:p-4">
+    <!-- Upper Row: Left Sidebar, Center HUD Notices, Right Info Card -->
+    <div class="flex-1 min-h-0 flex justify-between items-start gap-3">
+      <!-- Left Sidebar: 7 Crystal Systems / 14 Lattices Selector -->
+      <aside id="left-sidebar" class="pointer-events-auto w-60 xl:w-64 max-h-full flex flex-col glass-panel rounded-2xl shadow-lg overflow-hidden transition-transform duration-200 -translate-x-[120%] lg:translate-x-0 fixed lg:static top-16 bottom-36 left-3 z-30">
+        <div class="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-slate-700/60 flex items-center justify-between">
+          <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Crystal Systems</span>
+          <div class="flex items-center gap-1 text-[10px] font-mono">
+            <span class="px-1.5 py-0.5 rounded bg-blue-600/15 text-blue-600 dark:text-blue-400 font-semibold">P</span>
+            <span class="px-1.5 py-0.5 rounded bg-green-600/15 text-green-600 dark:text-green-400 font-semibold">I</span>
+            <span class="px-1.5 py-0.5 rounded bg-red-600/15 text-red-600 dark:text-red-400 font-semibold">F</span>
+            <span class="px-1.5 py-0.5 rounded bg-purple-600/15 text-purple-600 dark:text-purple-400 font-semibold">C</span>
+          </div>
+        </div>
+        <div id="lattice-list" class="flex-1 overflow-y-auto p-2 space-y-2.5">
+          <!-- Populated dynamically by JS -->
+        </div>
+      </aside>
+
+      <!-- Center HUD Notices (Symmetry Invariant Toast & Triclinic Notice) -->
+      <div class="flex-1 flex flex-col items-center gap-2 px-2 pointer-events-none">
+        <div id="symmetry-hud-notice" class="hidden pointer-events-auto mt-1 px-3.5 py-1.5 rounded-full glass-panel shadow-md text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+          <span>Triclinic: 1-fold identity symmetry only (no higher rotational axis)</span>
+        </div>
+
+        <div id="invariant-toast" class="opacity-0 scale-95 transition-all duration-300 pointer-events-none px-4 py-1.5 rounded-full bg-amber-500 text-slate-950 font-mono text-xs font-bold shadow-lg flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-slate-950"></span>
+          <span id="invariant-toast-text">120° — Invariant!</span>
+        </div>
+      </div>
+
+      <!-- Right Explanation Card -->
+      <aside id="info-card" class="pointer-events-auto w-72 xl:w-80 max-h-full overflow-y-auto glass-panel rounded-2xl shadow-lg p-4 hidden md:flex flex-col gap-3">
+        <!-- Populated dynamically by JS -->
+      </aside>
+    </div>
+
+    <!-- Elevated, Weighty Bottom Control Dock -->
+    <div class="pointer-events-auto w-full max-w-[1380px] mx-auto mt-3">
+      <div class="bottom-dock rounded-2xl border-t-2 border-t-blue-500/60 dark:border-t-blue-400/50 px-4 py-3.5 sm:px-5 sm:py-4">
+        <div class="flex flex-col xl:flex-row xl:items-stretch justify-between gap-3.5 xl:gap-5">
+
+          <!-- Section 1: Symmetry Axis Rotation -->
+          <div class="flex-1 min-w-0 flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amber-500"></span>
+                Symmetry Axis Rotation
+              </span>
+              <span id="sym-angle-readout" class="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-xs font-mono font-bold">
+                0°
+              </span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <!-- Dynamic Axis Selector Pills -->
+              <div id="sym-axis-pills" class="flex flex-wrap items-center gap-1"></div>
+
+              <div class="h-5 w-px bg-slate-300/70 dark:bg-slate-700/70 mx-0.5 hidden sm:block"></div>
+
+              <!-- Axis Rotation Actions -->
+              <button id="btn-sym-spin" class="px-3 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/70 dark:border-slate-700/70 hover:bg-amber-500/15">
+                ▶ Spin Axis
+              </button>
+              <button id="btn-sym-step" class="px-3 py-1.5 rounded-xl text-xs font-mono font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition">
+                Step +120°
+              </button>
+              <button id="btn-sym-look" title="Align camera along selected symmetry axis" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 border border-slate-300/70 dark:border-slate-700/70 transition">
+                Look Down Axis
+              </button>
+              <button id="btn-sym-reset" title="Reset crystal rotation to 0°" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 border border-slate-300/70 dark:border-slate-700/70 transition">
+                Reset 0°
+              </button>
+            </div>
+          </div>
+
+          <!-- Vertical Divider -->
+          <div class="hidden xl:block w-px bg-slate-300/70 dark:bg-slate-700/70 self-stretch my-0.5"></div>
+
+          <!-- Section 2: Camera Views -->
+          <div class="flex flex-col gap-2 shrink-0">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Camera Views</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button data-cam="iso" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold border border-slate-300/60 dark:border-slate-700/60 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 transition">Iso</button>
+              <button data-cam="a" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-rose-600 dark:text-rose-400 border border-rose-500/25 hover:bg-rose-500/15 transition">a⃗</button>
+              <button data-cam="b" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 hover:bg-emerald-500/15 transition">b⃗</button>
+              <button data-cam="c" class="cam-btn px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold text-sky-600 dark:text-sky-400 border border-sky-500/25 hover:bg-sky-500/15 transition">c⃗</button>
+              <button id="btn-reset-cam" title="Reset Camera" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-300/60 dark:border-slate-700/60 hover:bg-slate-200/80 dark:hover:bg-slate-700/80 transition text-slate-600 dark:text-slate-300">
+                Reset
+              </button>
+              <button id="toggle-spin" class="toggle-btn px-3 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">Auto-Orbit</button>
+            </div>
+          </div>
+
+          <!-- Vertical Divider -->
+          <div class="hidden xl:block w-px bg-slate-300/70 dark:bg-slate-700/70 self-stretch my-0.5"></div>
+
+          <!-- Section 3: Structure Layers -->
+          <div class="flex flex-col gap-2 shrink-0">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Structure Layers</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button id="toggle-symmetry" class="toggle-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">Symmetry Axes</button>
+              <button id="toggle-guides" class="toggle-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">Guides</button>
+              <button id="toggle-faces" class="toggle-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">Glass Faces</button>
+              <button id="toggle-supercell" class="toggle-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">2×2×2</button>
+              <button id="toggle-axes" class="toggle-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">a,b,c</button>
+              <button id="toggle-hex-prism" class="toggle-btn hidden px-2.5 py-1.5 rounded-xl text-xs font-semibold transition border border-slate-300/60 dark:border-slate-700/60">Hex Prism</button>
+            </div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ALL-14 GALLERY OVERLAY -->
+  <section id="gallery-overlay" class="hidden p-4 sm:p-6">
+    <div class="max-w-7xl mx-auto">
+      <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div>
+          <h2 class="text-lg font-bold tracking-tight">All 14 Bravais Lattices Gallery</h2>
+          <p class="text-xs text-slate-500 dark:text-slate-400">Live 3D WebGL previews using a single shared renderer. Click any lattice to inspect in full 3D.</p>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-mono">
+          <span class="px-2 py-0.5 rounded-full bg-blue-600/15 text-blue-600 dark:text-blue-400 font-semibold">P Primitive</span>
+          <span class="px-2 py-0.5 rounded-full bg-green-600/15 text-green-600 dark:text-green-400 font-semibold">I Body</span>
+          <span class="px-2 py-0.5 rounded-full bg-red-600/15 text-red-600 dark:text-red-400 font-semibold">F Face</span>
+          <span class="px-2 py-0.5 rounded-full bg-purple-600/15 text-purple-600 dark:text-purple-400 font-semibold">C Base</span>
+        </div>
+      </div>
+
+      <!-- 14 Live 3D Cards Grid -->
+      <div id="gallery-grid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 pb-10">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Three.js Application Script -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. COMPLETE 14 BRAVAIS LATTICES & 7 CRYSTAL SYSTEMS DATASET
+    // =========================================================================
+    const CENTERING_META = {
+      P: { name: 'Primitive', color: '#2563eb', hex: 0x2563eb, badge: 'bg-blue-600/15 text-blue-600 dark:text-blue-400 border-blue-500/30' },
+      I: { name: 'Body-Centered', color: '#16a34a', hex: 0x16a34a, badge: 'bg-green-600/15 text-green-600 dark:text-green-400 border-green-500/30' },
+      F: { name: 'Face-Centered', color: '#dc2626', hex: 0xdc2626, badge: 'bg-red-600/15 text-red-600 dark:text-red-400 border-red-500/30' },
+      C: { name: 'Base-Centered', color: '#9333ea', hex: 0x9333ea, badge: 'bg-purple-600/15 text-purple-600 dark:text-purple-400 border-purple-500/30' },
+    };
+
+    const LATTICES = [
+      {
+        id: 'cubic-P', index: 1, system: 'Cubic', type: 'P',
+        symmetry: 'Four 3-fold rotation axes',
+        metricEdges: 'a = b = c', metricAngles: 'α = β = γ = 90°',
+        a: 2.0, b: 2.0, c: 2.0, alpha: 90, beta: 90, gamma: 90,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'Highest symmetry crystal system. Equal orthogonal edges characterized by four 3-fold rotational axes running along the four cube body diagonals.',
+      },
+      {
+        id: 'cubic-I', index: 2, system: 'Cubic', type: 'I',
+        symmetry: 'Four 3-fold rotation axes',
+        metricEdges: 'a = b = c', metricAngles: 'α = β = γ = 90°',
+        a: 2.0, b: 2.0, c: 2.0, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB', Z: 2,
+        stoichiometry: '8 × 1/8 corners (A) + 1 body center (B) = 2',
+        notes: 'Body-centered cubic (BCC) adds a lattice point at (½, ½, ½) inside the cube, preserving all four 3-fold body-diagonal axes.',
+      },
+      {
+        id: 'cubic-F', index: 3, system: 'Cubic', type: 'F',
+        symmetry: 'Four 3-fold rotation axes',
+        metricEdges: 'a = b = c', metricAngles: 'α = β = γ = 90°',
+        a: 2.0, b: 2.0, c: 2.0, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB₃', Z: 4,
+        stoichiometry: '8 × 1/8 corners (A) + 6 × 1/2 faces (B) = 4',
+        notes: 'Face-centered cubic (FCC) places a lattice point at the center of each of the 6 square faces, yielding dense close-packed symmetry.',
+      },
+      {
+        id: 'tetragonal-P', index: 4, system: 'Tetragonal', type: 'P',
+        symmetry: 'Single 4-fold rotation axis',
+        metricEdges: 'a = b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.7, b: 1.7, c: 2.8, alpha: 90, beta: 90, gamma: 90,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'Square base with an elongated or compressed vertical c-axis, defined by a single 4-fold rotational symmetry axis along c⃗.',
+      },
+      {
+        id: 'tetragonal-I', index: 5, system: 'Tetragonal', type: 'I',
+        symmetry: 'Single 4-fold rotation axis',
+        metricEdges: 'a = b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.7, b: 1.7, c: 2.8, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB', Z: 2,
+        stoichiometry: '8 × 1/8 corners (A) + 1 body center (B) = 2',
+        notes: 'Body-centered tetragonal cell with a central point at (½, ½, ½). Note that a face-centered tetragonal cell reduces to a smaller I-centered cell.',
+      },
+      {
+        id: 'orthorhombic-P', index: 6, system: 'Orthorhombic', type: 'P',
+        symmetry: 'Three 2-fold rotation axes',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.5, b: 2.1, c: 2.9, alpha: 90, beta: 90, gamma: 90,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'All angles are 90° while all three edge lengths differ, featuring three mutually perpendicular 2-fold rotation axes along a⃗, b⃗, and c⃗.',
+      },
+      {
+        id: 'orthorhombic-I', index: 7, system: 'Orthorhombic', type: 'I',
+        symmetry: 'Three 2-fold rotation axes',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.5, b: 2.1, c: 2.9, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB', Z: 2,
+        stoichiometry: '8 × 1/8 corners (A) + 1 body center (B) = 2',
+        notes: 'Body-centered orthorhombic cell with a central point at (½, ½, ½), retaining all three orthogonal 2-fold axes.',
+      },
+      {
+        id: 'orthorhombic-F', index: 8, system: 'Orthorhombic', type: 'F',
+        symmetry: 'Three 2-fold rotation axes',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.5, b: 2.1, c: 2.9, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB₃', Z: 4,
+        stoichiometry: '8 × 1/8 corners (A) + 6 × 1/2 faces (B) = 4',
+        notes: 'Face-centered orthorhombic cell with lattice points centered on all 6 rectangular faces.',
+      },
+      {
+        id: 'orthorhombic-C', index: 9, system: 'Orthorhombic', type: 'C',
+        symmetry: 'Three 2-fold rotation axes',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = β = γ = 90°',
+        a: 1.5, b: 2.1, c: 2.9, alpha: 90, beta: 90, gamma: 90,
+        formula: 'AB', Z: 2,
+        stoichiometry: '8 × 1/8 corners (A) + 2 × 1/2 a–b base faces (B) = 2',
+        notes: 'Base-centered (C-centered) orthorhombic cell with extra lattice points on the top and bottom a–b faces at (½, ½, 0) and (½, ½, 1).',
+      },
+      {
+        id: 'hexagonal-P', index: 10, system: 'Hexagonal', type: 'P',
+        symmetry: 'Single 6-fold rotation axis',
+        metricEdges: 'a = b ≠ c', metricAngles: 'α = β = 90°, γ = 120°',
+        a: 1.8, b: 1.8, c: 2.8, alpha: 90, beta: 90, gamma: 120,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1 per primitive cell',
+        notes: 'Equal basal axes separated by γ = 120° produce a prism with 6-fold rotational symmetry about c⃗. Toggle "Hex Prism" to view the full 3-cell hexagonal prism.',
+      },
+      {
+        id: 'trigonal-P', index: 11, system: 'Trigonal / Rhombohedral', type: 'P',
+        symmetry: 'Single 3-fold rotation axis',
+        metricEdges: 'a = b = c', metricAngles: 'α = β = γ ≠ 90°',
+        a: 2.1, b: 2.1, c: 2.1, alpha: 68, beta: 68, gamma: 68,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'Equal edge lengths and equal non-90° angles form a sheared cube (rhombohedron) with a single 3-fold rotational axis along the [111] body diagonal.',
+      },
+      {
+        id: 'monoclinic-P', index: 12, system: 'Monoclinic', type: 'P',
+        symmetry: 'Single 2-fold rotation axis',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = γ = 90°, β ≠ 90°',
+        a: 1.6, b: 2.1, c: 2.7, alpha: 90, beta: 114, gamma: 90,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'Unequal axes with two right angles (α = γ = 90°) and one oblique tilt angle (β ≠ 90°; standard monoclinic setting). The single 2-fold axis aligns with b⃗.',
+      },
+      {
+        id: 'monoclinic-C', index: 13, system: 'Monoclinic', type: 'C',
+        symmetry: 'Single 2-fold rotation axis',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α = γ = 90°, β ≠ 90°',
+        a: 1.6, b: 2.1, c: 2.7, alpha: 90, beta: 114, gamma: 90,
+        formula: 'AB', Z: 2,
+        stoichiometry: '8 × 1/8 corners (A) + 2 × 1/2 a–b base faces (B) = 2',
+        notes: 'Base-centered monoclinic cell with points on the a–b faces at (½, ½, 0) and (½, ½, 1), preserving the single 2-fold axis along b⃗ and oblique tilt β ≠ 90°.',
+      },
+      {
+        id: 'triclinic-P', index: 14, system: 'Triclinic', type: 'P',
+        symmetry: '1-fold symmetry (identity only)',
+        metricEdges: 'a ≠ b ≠ c', metricAngles: 'α ≠ β ≠ γ ≠ 90°',
+        a: 1.5, b: 2.1, c: 2.7, alpha: 72, beta: 108, gamma: 82,
+        formula: 'A₁', Z: 1,
+        stoichiometry: '8 × 1/8 corners (A) = 1',
+        notes: 'Lowest symmetry crystal system. No rotational symmetry higher than 1-fold (identity), so every edge length and interaxial angle is distinct.',
+      },
+    ];
+
+    // =========================================================================
+    // 2. APPLICATION STATE
+    // =========================================================================
+    const state = {
+      mode: 'inspector', // 'inspector' | 'gallery'
+      selectedIndex: 0,
+      darkMode: true,
+      autoSpin: false,
+      showSymmetry: true,
+      showGuides: true,
+      supercell: false,
+      showFaces: true,
+      showAxes: true,
+      showHexPrism: true,
+      // Symmetry axis rotation state
+      selectedSymAxisIdx: 0,
+      symSpinning: false,
+      symAngleDeg: 0,
+    };
+
+    // Active symmetry axes list & step animation state
+    let currentSymAxes = [];
+    let symStepAnim = null;
+    let invariantToastTimer = null;
+
+    // =========================================================================
+    // 3. EXACT CRYSTALLOGRAPHIC BASIS MATH
+    // =========================================================================
+    function degToRad(d) {
+      return (d * Math.PI) / 180;
+    }
+
+    /**
+     * Computes Three.js right-handed basis vectors (aVec, bVec, cVec)
+     * Crystallographic (X, Y, Z) -> Three.js (X, Z, -Y)
+     * Keeps right-handedness while orienting crystallographic c vertically (+Y up).
+     */
+    function getBasisVectors(lat) {
+      const { a, b, c } = lat;
+      const alpha = degToRad(lat.alpha);
+      const beta = degToRad(lat.beta);
+      const gamma = degToRad(lat.gamma);
+
+      const cosA = Math.cos(alpha);
+      const cosB = Math.cos(beta);
+      const cosG = Math.cos(gamma);
+      const sinG = Math.sin(gamma);
+
+      // Crystallographic Cartesian coordinates
+      const ax = a, ay = 0, az = 0;
+      const bx = b * cosG, by = b * sinG, bz = 0;
+      const cx = c * cosB;
+      const cy = (c * (cosA - cosB * cosG)) / sinG;
+      const czSq = Math.max(0, c * c - cx * cx - cy * cy);
+      const cz = Math.sqrt(czSq);
+
+      // Map (X, Y, Z) -> Three.js (X, Z, -Y)
+      const aVec = new THREE.Vector3(ax, az, -ay);
+      const bVec = new THREE.Vector3(bx, bz, -by);
+      const cVec = new THREE.Vector3(cx, cz, -cy);
+
+      return { aVec, bVec, cVec };
+    }
+
+    function fracToWorld(u, v, w, basis, centerOffset) {
+      return new THREE.Vector3()
+        .addScaledVector(basis.aVec, u)
+        .addScaledVector(basis.bVec, v)
+        .addScaledVector(basis.cVec, w)
+        .sub(centerOffset);
+    }
+
+    // =========================================================================
+    // 4. 3D GEOMETRY & SPRITE HELPERS
+    // =========================================================================
+    function createCylinderBetween(p1, p2, radius, material) {
+      const dir = new THREE.Vector3().subVectors(p2, p1);
+      const len = dir.length();
+      if (len < 1e-5) return null;
+      const geom = new THREE.CylinderGeometry(radius, radius, len, 12, 1);
+      const mesh = new THREE.Mesh(geom, material);
+      mesh.position.copy(p1).add(p2).multiplyScalar(0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      return mesh;
+    }
+
+    /**
+     * Renders a crisp circular badge sprite for crystallographic basis labels (a, b, c)
+     */
+    function createAxisLabelSprite(text, colorHex) {
+      const labelCanvas = document.createElement('canvas');
+      labelCanvas.width = 128;
+      labelCanvas.height = 128;
+      const ctx = labelCanvas.getContext('2d');
+      ctx.clearRect(0, 0, 128, 128);
+
+      const cssColor = '#' + new THREE.Color(colorHex).getHexString();
+      ctx.save();
+      ctx.translate(64, 64);
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 42, 0, Math.PI * 2);
+      ctx.fillStyle = state.darkMode ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = cssColor;
+      ctx.stroke();
+
+      ctx.fillStyle = cssColor;
+      ctx.font = '700 52px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, 0, 3);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(labelCanvas);
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        depthTest: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      sprite.scale.set(0.42, 0.42, 1);
+      sprite.renderOrder = 15;
+      return sprite;
+    }
+
+    /**
+     * Builds a 3D directional basis arrow (cylinder shaft + cone head + floating label)
+     */
+    function createAxisArrow(origin, vec, colorHex, label) {
+      const group = new THREE.Group();
+      const len = vec.length();
+      if (len < 1e-5) return group;
+
+      const dir = vec.clone().normalize();
+      const arrowLen = len + 0.42;
+      const coneLen = 0.24;
+      const shaftEnd = origin.clone().addScaledVector(dir, arrowLen - coneLen);
+      const tipPos = origin.clone().addScaledVector(dir, arrowLen);
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.2,
+        roughness: 0.3,
+        metalness: 0.2,
+      });
+
+      const shaft = createCylinderBetween(origin, shaftEnd, 0.026, mat);
+      if (shaft) group.add(shaft);
+
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.08, coneLen, 16), mat);
+      cone.position.copy(shaftEnd).addScaledVector(dir, coneLen * 0.5);
+      cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      group.add(cone);
+
+      const sprite = createAxisLabelSprite(label, colorHex);
+      sprite.position.copy(tipPos).addScaledVector(dir, 0.26);
+      group.add(sprite);
+
+      return group;
+    }
+
+    function createSymmetryEmblemSprite(fold, isSelected = true) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 128;
+      canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, 128, 128);
+
+      ctx.save();
+      ctx.translate(64, 64);
+      ctx.fillStyle = isSelected ? '#f59e0b' : (state.darkMode ? '#64748b' : '#94a3b8');
+      ctx.strokeStyle = state.darkMode ? '#0f172a' : '#ffffff';
+      ctx.lineWidth = 6;
+
+      ctx.beginPath();
+      if (fold === 1) {
+        ctx.arc(0, 0, 36, 0, Math.PI * 2);
+      } else if (fold === 2) {
+        // 2-fold lens/diad shape
+        ctx.ellipse(0, 0, 26, 44, 0, 0, Math.PI * 2);
+      } else {
+        const sides = fold; // 3, 4, or 6
+        const r = 42;
+        for (let i = 0; i < sides; i++) {
+          const ang = (i * 2 * Math.PI) / sides - Math.PI / 2;
+          const x = Math.cos(ang) * r;
+          const y = Math.sin(ang) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.closePath();
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isSelected ? '#0f172a' : '#f8fafc';
+      ctx.font = '800 44px "Inter", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(fold), 0, 3);
+      ctx.restore();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      const mat = new THREE.SpriteMaterial({
+        map: tex,
+        transparent: true,
+        opacity: isSelected ? 1.0 : 0.65,
+        depthTest: false,
+      });
+      const sprite = new THREE.Sprite(mat);
+      const scale = isSelected ? 0.5 : 0.34;
+      sprite.scale.set(scale, scale, 1);
+      sprite.renderOrder = isSelected ? 14 : 11;
+      return sprite;
+    }
+
+    function createSymmetryRod(p1, p2, fold, isSelected = true) {
+      const group = new THREE.Group();
+      const dir = new THREE.Vector3().subVectors(p2, p1).normalize();
+      const ext = isSelected ? 0.65 : 0.45;
+      const start = p1.clone().addScaledVector(dir, -ext);
+      const end = p2.clone().addScaledVector(dir, ext);
+
+      const rodMat = new THREE.MeshStandardMaterial({
+        color: isSelected ? 0xf59e0b : (state.darkMode ? 0x64748b : 0x94a3b8),
+        emissive: isSelected ? 0xd97706 : 0x000000,
+        emissiveIntensity: isSelected ? 0.55 : 0,
+        roughness: 0.25,
+        metalness: 0.3,
+        transparent: !isSelected,
+        opacity: isSelected ? 1.0 : 0.4,
+      });
+
+      const rod = createCylinderBetween(start, end, isSelected ? 0.036 : 0.018, rodMat);
+      if (rod) group.add(rod);
+
+      // End cones
+      const coneGeom = new THREE.ConeGeometry(isSelected ? 0.082 : 0.048, isSelected ? 0.21 : 0.14, 14);
+      const cone1 = new THREE.Mesh(coneGeom, rodMat);
+      cone1.position.copy(end);
+      cone1.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      group.add(cone1);
+
+      const cone2 = new THREE.Mesh(coneGeom, rodMat);
+      cone2.position.copy(start);
+      cone2.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().negate());
+      group.add(cone2);
+
+      // N-fold emblem sprite at top end
+      const emblem = createSymmetryEmblemSprite(fold, isSelected);
+      emblem.position.copy(end).addScaledVector(dir, isSelected ? 0.3 : 0.22);
+      group.add(emblem);
+
+      return group;
+    }
+
+    /**
+     * Returns all defining rotational symmetry axes for a given lattice
+     */
+    function getSymmetryAxes(lat, basis, centerOffset, showHexPrism, supercell) {
+      const p = (u, v, w) => fracToWorld(u, v, w, basis, centerOffset);
+      const makeAxis = (label, p1, p2, fold) => ({
+        label,
+        p1,
+        p2,
+        fold,
+        stepDeg: 360 / fold,
+        pivot: p1.clone().add(p2).multiplyScalar(0.5),
+        dir: new THREE.Vector3().subVectors(p2, p1).normalize(),
+      });
+
+      if (lat.system === 'Cubic') {
+        return [
+          makeAxis('3-fold [111]', p(0, 0, 0), p(1, 1, 1), 3),
+          makeAxis('3-fold [-111]', p(1, 0, 0), p(0, 1, 1), 3),
+          makeAxis('3-fold [1-11]', p(0, 1, 0), p(1, 0, 1), 3),
+          makeAxis('3-fold [11-1]', p(0, 0, 1), p(1, 1, 0), 3),
+        ];
+      } else if (lat.system === 'Tetragonal') {
+        return [makeAxis('4-fold [001]', p(0.5, 0.5, 0), p(0.5, 0.5, 1), 4)];
+      } else if (lat.system === 'Orthorhombic') {
+        return [
+          makeAxis('2-fold a [100]', p(0, 0.5, 0.5), p(1, 0.5, 0.5), 2),
+          makeAxis('2-fold b [010]', p(0.5, 0, 0.5), p(0.5, 1, 0.5), 2),
+          makeAxis('2-fold c [001]', p(0.5, 0.5, 0), p(0.5, 0.5, 1), 2),
+        ];
+      } else if (lat.system === 'Hexagonal') {
+        const u = showHexPrism && !supercell ? 0 : 0.5;
+        const v = showHexPrism && !supercell ? 0 : 0.5;
+        return [makeAxis('6-fold [001]', p(u, v, 0), p(u, v, 1), 6)];
+      } else if (lat.system.startsWith('Trigonal')) {
+        return [makeAxis('3-fold [111]', p(0, 0, 0), p(1, 1, 1), 3)];
+      } else if (lat.system === 'Monoclinic') {
+        return [makeAxis('2-fold b [010]', p(0.5, 0, 0.5), p(0.5, 1, 0.5), 2)];
+      } else {
+        // Triclinic: 1-fold identity reference axis
+        return [makeAxis('1-fold (360°)', p(0.5, 0.5, 0), p(0.5, 0.5, 1), 1)];
+      }
+    }
+
+    // =========================================================================
+    // 5. BUILD COMPLETE 3D LATTICE GROUP
+    // =========================================================================
+    function buildLatticeGroup(lat, options = {}) {
+      const {
+        supercell = false,
+        showSymmetry = false,
+        showGuides = true,
+        showFaces = true,
+        showAxes = true,
+        showHexPrism = false,
+        selectedSymAxisIdx = 0,
+        isGallery = false,
+      } = options;
+
+      const root = new THREE.Group();
+      const crystalGroup = new THREE.Group();
+      const symmetryGroup = new THREE.Group();
+      root.add(crystalGroup);
+      root.add(symmetryGroup);
+
+      const basis = getBasisVectors(lat);
+      const reps = supercell ? 2 : 1;
+      const centerOffset = new THREE.Vector3()
+        .addScaledVector(basis.aVec, reps * 0.5)
+        .addScaledVector(basis.bVec, reps * 0.5)
+        .addScaledVector(basis.cVec, reps * 0.5);
+
+      const centerMeta = CENTERING_META[lat.type];
+
+      // Materials
+      const cornerMat = new THREE.MeshPhysicalMaterial({
+        color: lat.type === 'P' ? centerMeta.hex : (state.darkMode ? 0x60a5fa : 0x2563eb),
+        metalness: 0.25,
+        roughness: 0.18,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12,
+      });
+
+      const centeringMat = new THREE.MeshPhysicalMaterial({
+        color: centerMeta.hex,
+        metalness: 0.22,
+        roughness: 0.16,
+        clearcoat: 0.9,
+        clearcoatRoughness: 0.1,
+      });
+
+      const primaryEdgeMat = new THREE.MeshStandardMaterial({
+        color: centerMeta.hex,
+        roughness: 0.4,
+        metalness: 0.25,
+      });
+
+      const secondaryEdgeMat = new THREE.MeshStandardMaterial({
+        color: state.darkMode ? 0x64748b : 0x94a3b8,
+        roughness: 0.55,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.55,
+      });
+
+      const sphereRadius = supercell ? 0.135 : (isGallery ? 0.175 : 0.165);
+      const sphereGeom = new THREE.SphereGeometry(sphereRadius, 24, 24);
+
+      // Collect deduplicated lattice points
+      const pointMap = new Map();
+      const addPoint = (u, v, w, isCentering) => {
+        const key = `${Math.round(u * 100)}_${Math.round(v * 100)}_${Math.round(w * 100)}`;
+        if (!pointMap.has(key)) {
+          pointMap.set(key, { u, v, w, isCentering });
+        }
+      };
+
+      const cellEdges = [
+        [[0,0,0],[1,0,0]], [[0,1,0],[1,1,0]], [[0,0,1],[1,0,1]], [[0,1,1],[1,1,1]],
+        [[0,0,0],[0,1,0]], [[1,0,0],[1,1,0]], [[0,0,1],[0,1,1]], [[1,0,1],[1,1,1]],
+        [[0,0,0],[0,0,1]], [[1,0,0],[1,0,1]], [[0,1,0],[0,1,1]], [[1,1,0],[1,1,1]],
+      ];
+
+      for (let ix = 0; ix < reps; ix++) {
+        for (let iy = 0; iy < reps; iy++) {
+          for (let iz = 0; iz < reps; iz++) {
+            const isPrimary = ix === 0 && iy === 0 && iz === 0;
+
+            // 8 Corners
+            for (let dx = 0; dx <= 1; dx++) {
+              for (let dy = 0; dy <= 1; dy++) {
+                for (let dz = 0; dz <= 1; dz++) {
+                  addPoint(ix + dx, iy + dy, iz + dz, false);
+                }
+              }
+            }
+
+            // Centering points
+            if (lat.type === 'I') {
+              addPoint(ix + 0.5, iy + 0.5, iz + 0.5, true);
+            } else if (lat.type === 'F') {
+              addPoint(ix + 0.5, iy + 0.5, iz, true);
+              addPoint(ix + 0.5, iy + 0.5, iz + 1, true);
+              addPoint(ix + 0.5, iy, iz + 0.5, true);
+              addPoint(ix + 0.5, iy + 1, iz + 0.5, true);
+              addPoint(ix, iy + 0.5, iz + 0.5, true);
+              addPoint(ix + 1, iy + 0.5, iz + 0.5, true);
+            } else if (lat.type === 'C') {
+              addPoint(ix + 0.5, iy + 0.5, iz, true);
+              addPoint(ix + 0.5, iy + 0.5, iz + 1, true);
+            }
+
+            // Unit Cell Frame Edges
+            const edgeRadius = isPrimary ? (isGallery ? 0.032 : 0.028) : 0.014;
+            const edgeMat = isPrimary ? primaryEdgeMat : secondaryEdgeMat;
+            for (const [e1, e2] of cellEdges) {
+              const p1 = fracToWorld(ix + e1[0], iy + e1[1], iz + e1[2], basis, centerOffset);
+              const p2 = fracToWorld(ix + e2[0], iy + e2[1], iz + e2[2], basis, centerOffset);
+              const cyl = createCylinderBetween(p1, p2, edgeRadius, edgeMat);
+              if (cyl) crystalGroup.add(cyl);
+            }
+          }
+        }
+      }
+
+      // Instantiate Spheres
+      for (const pt of pointMap.values()) {
+        const mesh = new THREE.Mesh(sphereGeom, pt.isCentering ? centeringMat : cornerMat);
+        mesh.position.copy(fracToWorld(pt.u, pt.v, pt.w, basis, centerOffset));
+        crystalGroup.add(mesh);
+      }
+
+      // Translucent Unit Cell Faces (Primary Cell)
+      if (showFaces) {
+        const faceMat = new THREE.MeshStandardMaterial({
+          color: centerMeta.hex,
+          transparent: true,
+          opacity: state.darkMode ? 0.11 : 0.09,
+          side: THREE.DoubleSide,
+          depthWrite: false,
+          roughness: 0.2,
+        });
+
+        const quads = [
+          [[0,0,0],[1,0,0],[1,1,0],[0,1,0]],
+          [[0,0,1],[1,0,1],[1,1,1],[0,1,1]],
+          [[0,0,0],[1,0,0],[1,0,1],[0,0,1]],
+          [[0,1,0],[1,1,0],[1,1,1],[0,1,1]],
+          [[0,0,0],[0,1,0],[0,1,1],[0,0,1]],
+          [[1,0,0],[1,1,0],[1,1,1],[1,0,1]],
+        ];
+
+        const positions = [];
+        for (const q of quads) {
+          const pts = q.map(([u, v, w]) => fracToWorld(u, v, w, basis, centerOffset));
+          positions.push(
+            pts[0].x, pts[0].y, pts[0].z, pts[1].x, pts[1].y, pts[1].z, pts[2].x, pts[2].y, pts[2].z,
+            pts[0].x, pts[0].y, pts[0].z, pts[2].x, pts[2].y, pts[2].z, pts[3].x, pts[3].y, pts[3].z
+          );
+        }
+        const faceGeom = new THREE.BufferGeometry();
+        faceGeom.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        faceGeom.computeVertexNormals();
+        crystalGroup.add(new THREE.Mesh(faceGeom, faceMat));
+      }
+
+      // Internal Dashed Guides (Primary Cell)
+      if (showGuides && lat.type !== 'P') {
+        const guidePts = [];
+        const addGuide = (f1, f2) => {
+          guidePts.push(
+            fracToWorld(f1[0], f1[1], f1[2], basis, centerOffset),
+            fracToWorld(f2[0], f2[1], f2[2], basis, centerOffset)
+          );
+        };
+
+        if (lat.type === 'I') {
+          const cPt = [0.5, 0.5, 0.5];
+          for (let dx = 0; dx <= 1; dx++)
+            for (let dy = 0; dy <= 1; dy++)
+              for (let dz = 0; dz <= 1; dz++) addGuide(cPt, [dx, dy, dz]);
+        } else if (lat.type === 'C') {
+          for (const z of [0, 1]) {
+            const cPt = [0.5, 0.5, z];
+            addGuide(cPt, [0, 0, z]);
+            addGuide(cPt, [1, 0, z]);
+            addGuide(cPt, [1, 1, z]);
+            addGuide(cPt, [0, 1, z]);
+          }
+        } else if (lat.type === 'F') {
+          const faces = [
+            { c: [0.5, 0.5, 0], corners: [[0,0,0],[1,0,0],[1,1,0],[0,1,0]] },
+            { c: [0.5, 0.5, 1], corners: [[0,0,1],[1,0,1],[1,1,1],[0,1,1]] },
+            { c: [0.5, 0, 0.5], corners: [[0,0,0],[1,0,0],[1,0,1],[0,0,1]] },
+            { c: [0.5, 1, 0.5], corners: [[0,1,0],[1,1,0],[1,1,1],[0,1,1]] },
+            { c: [0, 0.5, 0.5], corners: [[0,0,0],[0,1,0],[0,1,1],[0,0,1]] },
+            { c: [1, 0.5, 0.5], corners: [[1,0,0],[1,1,0],[1,1,1],[1,0,1]] },
+          ];
+          for (const f of faces) {
+            for (const corner of f.corners) addGuide(f.c, corner);
+          }
+        }
+
+        const guideGeom = new THREE.BufferGeometry().setFromPoints(guidePts);
+        const guideMat = new THREE.LineDashedMaterial({
+          color: centerMeta.hex,
+          dashSize: 0.1,
+          gapSize: 0.08,
+          transparent: true,
+          opacity: 0.72,
+        });
+        const lines = new THREE.LineSegments(guideGeom, guideMat);
+        lines.computeLineDistances();
+        crystalGroup.add(lines);
+      }
+
+      // Hexagonal Prism Helper (3 primitive cells forming full 6-sided prism)
+      if (showHexPrism && lat.id === 'hexagonal-P' && !supercell) {
+        const hexLines = [];
+        // 6 outer ring vertices around origin (0,0,w) in fractional (a,b) basis for gamma=120°:
+        // (1,0), (1,1), (0,1), (-1,0), (-1,-1), (0,-1)
+        const ring = [
+          [1, 0], [1, 1], [0, 1], [-1, 0], [-1, -1], [0, -1],
+        ];
+        const ghostSphereMat = new THREE.MeshPhysicalMaterial({
+          color: 0x3b82f6,
+          transparent: true,
+          opacity: 0.35,
+          roughness: 0.25,
+        });
+        const ghostGeom = new THREE.SphereGeometry(0.11, 16, 16);
+
+        for (let i = 0; i < 6; i++) {
+          const [u1, v1] = ring[i];
+          const [u2, v2] = ring[(i + 1) % 6];
+
+          // Bottom & top hexagon rings + vertical prism pillars
+          hexLines.push(
+            fracToWorld(u1, v1, 0, basis, centerOffset), fracToWorld(u2, v2, 0, basis, centerOffset),
+            fracToWorld(u1, v1, 1, basis, centerOffset), fracToWorld(u2, v2, 1, basis, centerOffset),
+            fracToWorld(u1, v1, 0, basis, centerOffset), fracToWorld(u1, v1, 1, basis, centerOffset)
+          );
+
+          // Add subtle ghost spheres for non-primary prism corners
+          if (!(u1 >= 0 && v1 >= 0)) {
+            for (const w of [0, 1]) {
+              const m = new THREE.Mesh(ghostGeom, ghostSphereMat);
+              m.position.copy(fracToWorld(u1, v1, w, basis, centerOffset));
+              crystalGroup.add(m);
+            }
+          }
+        }
+
+        const hexGeom = new THREE.BufferGeometry().setFromPoints(hexLines);
+        const hexMat = new THREE.LineDashedMaterial({
+          color: state.darkMode ? 0x60a5fa : 0x2563eb,
+          dashSize: 0.12,
+          gapSize: 0.08,
+          transparent: true,
+          opacity: 0.6,
+        });
+        const hexSegments = new THREE.LineSegments(hexGeom, hexMat);
+        hexSegments.computeLineDistances();
+        crystalGroup.add(hexSegments);
+      }
+
+      // Directional 3D Basis Arrows (a, b, c)
+      if (showAxes && !isGallery) {
+        const origin = fracToWorld(0, 0, 0, basis, centerOffset);
+        crystalGroup.add(createAxisArrow(origin, basis.aVec, 0xf43f5e, 'a'));
+        crystalGroup.add(createAxisArrow(origin, basis.bVec, 0x10b981, 'b'));
+        crystalGroup.add(createAxisArrow(origin, basis.cVec, 0x38bdf8, 'c'));
+      }
+
+      // Defining Rotational Symmetry Axes Overlay (remains fixed while crystalGroup rotates)
+      const symAxes = getSymmetryAxes(lat, basis, centerOffset, showHexPrism, supercell);
+      if (showSymmetry && !isGallery) {
+        symAxes.forEach((ax, idx) => {
+          const isSelected = idx === selectedSymAxisIdx;
+          symmetryGroup.add(createSymmetryRod(ax.p1, ax.p2, ax.fold, isSelected));
+        });
+      }
+
+      return isGallery ? root : { root, crystalGroup, symmetryGroup, symAxes };
+    }
+
+    // =========================================================================
+    // 6. SHARED WEBGL RENDERER, INSPECTOR SCENE & GALLERY SCENES
+    // =========================================================================
+    const canvas = document.getElementById('webgl-canvas');
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.1;
+
+    // Inspector Scene & Camera
+    const inspectorScene = new THREE.Scene();
+    const inspectorCamera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+    inspectorCamera.position.set(4.8, 3.6, 5.4);
+
+    // Lighting helper
+    function addStudioLights(scene) {
+      const amb = new THREE.AmbientLight(0xffffff, state.darkMode ? 0.75 : 0.95);
+      const key = new THREE.DirectionalLight(0xffffff, state.darkMode ? 1.35 : 1.15);
+      key.position.set(6, 10, 8);
+      const fill = new THREE.DirectionalLight(state.darkMode ? 0x93c5fd : 0xe0f2fe, 0.55);
+      fill.position.set(-8, 4, -6);
+      const rim = new THREE.DirectionalLight(0xffffff, 0.45);
+      rim.position.set(0, -8, 4);
+      scene.add(amb, key, fill, rim);
+      return { amb, key, fill, rim };
+    }
+    const inspectorLights = addStudioLights(inspectorScene);
+
+    // Unrestricted 360° OrbitControls
+    const controls = new OrbitControls(inspectorCamera, canvas);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.enablePan = true;
+    controls.minDistance = 2.4;
+    controls.maxDistance = 24;
+    controls.minPolarAngle = 0;
+    controls.maxPolarAngle = Math.PI;
+    controls.autoRotate = state.autoSpin;
+    controls.autoRotateSpeed = 1.6;
+
+    // Smooth camera preset interpolation state
+    let camAnim = null;
+    function animateCameraTo(endPos, endTarget = new THREE.Vector3(0, 0, 0)) {
+      camAnim = {
+        startPos: inspectorCamera.position.clone(),
+        endPos: endPos.clone(),
+        startTarget: controls.target.clone(),
+        endTarget: endTarget.clone(),
+        progress: 0,
+      };
+    }
+
+    // Stop preset animation immediately when user grabs the scene
+    controls.addEventListener('start', () => {
+      camAnim = null;
+    });
+
+    let currentInspectorObj = null;
+
+    function applyCrystalSymmetryRotation() {
+      if (!currentInspectorObj || !currentSymAxes.length) return;
+      const ax = currentSymAxes[state.selectedSymAxisIdx] || currentSymAxes[0];
+      const rad = degToRad(state.symAngleDeg);
+      const q = new THREE.Quaternion().setFromAxisAngle(ax.dir, rad);
+      const cg = currentInspectorObj.crystalGroup;
+      cg.quaternion.copy(q);
+      // Rotate around exact axis pivot
+      cg.position.copy(ax.pivot).sub(ax.pivot.clone().applyQuaternion(q));
+
+      const normDeg = ((Math.round(state.symAngleDeg) % 360) + 360) % 360;
+      document.getElementById('sym-angle-readout').textContent = `${normDeg}°`;
+    }
+
+    function showInvariantToast(text) {
+      const toast = document.getElementById('invariant-toast');
+      document.getElementById('invariant-toast-text').textContent = text;
+      toast.classList.remove('opacity-0', 'scale-95');
+      toast.classList.add('opacity-100', 'scale-100');
+      clearTimeout(invariantToastTimer);
+      invariantToastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'scale-95');
+        toast.classList.remove('opacity-100', 'scale-100');
+      }, 1500);
+    }
+
+    function renderSymmetryControls() {
+      const pillsEl = document.getElementById('sym-axis-pills');
+      pillsEl.innerHTML = '';
+
+      currentSymAxes.forEach((ax, idx) => {
+        const isSelected = idx === state.selectedSymAxisIdx;
+        const btn = document.createElement('button');
+        btn.className = `px-2.5 py-1.5 rounded-xl text-xs font-mono font-semibold transition border ${
+          isSelected
+            ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+            : 'bg-slate-100/80 dark:bg-slate-800/70 text-slate-700 dark:text-slate-300 border-slate-300/70 dark:border-slate-700/70 hover:border-amber-500/50'
+        }`;
+        btn.textContent = ax.label;
+        btn.addEventListener('click', () => {
+          state.selectedSymAxisIdx = idx;
+          state.symAngleDeg = 0;
+          symStepAnim = null;
+          if (!state.showSymmetry) {
+            state.showSymmetry = true;
+            updateToggleButtons();
+            renderInfoCard();
+          }
+          rebuildInspectorLattice();
+          renderSymmetryControls();
+        });
+        pillsEl.appendChild(btn);
+      });
+
+      const activeAx = currentSymAxes[state.selectedSymAxisIdx] || currentSymAxes[0];
+      if (activeAx) {
+        document.getElementById('btn-sym-step').textContent = `Step +${activeAx.stepDeg}°`;
+      }
+
+      const spinBtn = document.getElementById('btn-sym-spin');
+      if (state.symSpinning) {
+        spinBtn.textContent = '⏸ Pause Axis';
+        spinBtn.classList.add('bg-amber-500', 'text-slate-950', 'border-amber-400', 'shadow-sm');
+        spinBtn.classList.remove('border-slate-300/70', 'dark:border-slate-700/70');
+      } else {
+        spinBtn.textContent = '▶ Spin Axis';
+        spinBtn.classList.remove('bg-amber-500', 'text-slate-950', 'border-amber-400', 'shadow-sm');
+        spinBtn.classList.add('border-slate-300/70', 'dark:border-slate-700/70');
+      }
+    }
+
+    function rebuildInspectorLattice() {
+      if (currentInspectorObj) {
+        inspectorScene.remove(currentInspectorObj.root);
+      }
+      const lat = LATTICES[state.selectedIndex];
+      currentInspectorObj = buildLatticeGroup(lat, {
+        supercell: state.supercell,
+        showSymmetry: state.showSymmetry,
+        showGuides: state.showGuides,
+        showFaces: state.showFaces,
+        showAxes: state.showAxes,
+        showHexPrism: state.showHexPrism,
+        selectedSymAxisIdx: state.selectedSymAxisIdx,
+        isGallery: false,
+      });
+      currentSymAxes = currentInspectorObj.symAxes;
+      if (state.selectedSymAxisIdx >= currentSymAxes.length) {
+        state.selectedSymAxisIdx = 0;
+      }
+      inspectorScene.add(currentInspectorObj.root);
+      applyCrystalSymmetryRotation();
+      renderSymmetryControls();
+    }
+
+    // Gallery Scenes (14 lightweight scenes rendered via Scissor Test on the single WebGLRenderer)
+    const galleryItems = [];
+    function initGalleryScenes() {
+      const grid = document.getElementById('gallery-grid');
+      grid.innerHTML = '';
+      galleryItems.length = 0;
+
+      LATTICES.forEach((lat, idx) => {
+        const meta = CENTERING_META[lat.type];
+
+        // Create Card DOM
+        const card = document.createElement('div');
+        card.className = 'gallery-card cursor-pointer rounded-2xl border border-slate-200/80 dark:border-slate-700/70 bg-white/75 dark:bg-slate-900/65 backdrop-blur-md shadow-sm hover:shadow-lg hover:border-blue-500/50 overflow-hidden flex flex-col';
+        card.innerHTML = `
+          <div class="gallery-viewport h-44 w-full relative" data-idx="${idx}">
+            <span class="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[11px] font-mono font-bold border ${meta.badge}">
+              ${lat.type} • ${lat.formula}
+            </span>
+            <span class="absolute top-2.5 right-2.5 text-[11px] font-mono text-slate-400">#${lat.index}</span>
+          </div>
+          <div class="p-3 border-t border-slate-200/60 dark:border-slate-800/80 bg-white/90 dark:bg-slate-900/90">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-sm font-bold truncate">${lat.system} ${lat.type}</h3>
+              <span class="text-[11px] font-mono text-slate-500 dark:text-slate-400">Z=${lat.Z}</span>
+            </div>
+            <p class="text-[11px] text-amber-600 dark:text-amber-400 font-medium mt-0.5 truncate">${lat.symmetry}</p>
+            <p class="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1 truncate">${lat.metricEdges} ; ${lat.metricAngles}</p>
+          </div>
+        `;
+
+        card.addEventListener('click', () => {
+          selectLattice(idx);
+          setMode('inspector');
+        });
+        grid.appendChild(card);
+
+        // Create Three.js Scene & Camera for this card
+        const scene = new THREE.Scene();
+        addStudioLights(scene);
+        const group = buildLatticeGroup(lat, {
+          supercell: false,
+          showSymmetry: false,
+          showGuides: true,
+          showFaces: true,
+          showAxes: false,
+          showHexPrism: lat.id === 'hexagonal-P',
+          isGallery: true,
+        });
+        scene.add(group);
+
+        const camera = new THREE.PerspectiveCamera(40, 1.4, 0.1, 50);
+        camera.position.set(4.5, 3.2, 4.9);
+        camera.lookAt(0, 0, 0);
+
+        galleryItems.push({
+          idx,
+          scene,
+          camera,
+          group,
+          viewportEl: card.querySelector('.gallery-viewport'),
+        });
+      });
+    }
+
+    // =========================================================================
+    // 7. UI RENDERING & INTERACTIONS
+    // =========================================================================
+    function renderSidebar() {
+      const container = document.getElementById('lattice-list');
+      container.innerHTML = '';
+
+      // Group by 7 crystal systems
+      const systems = [];
+      for (const lat of LATTICES) {
+        let grp = systems.find((s) => s.name === lat.system);
+        if (!grp) {
+          grp = { name: lat.system, items: [] };
+          systems.push(grp);
+        }
+        grp.items.push(lat);
+      }
+
+      systems.forEach((sys) => {
+        const sec = document.createElement('div');
+        sec.innerHTML = `<div class="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">${sys.name}</div>`;
+        const list = document.createElement('div');
+        list.className = 'space-y-1';
+
+        sys.items.forEach((lat) => {
+          const idx = lat.index - 1;
+          const isSelected = idx === state.selectedIndex;
+          const meta = CENTERING_META[lat.type];
+          const btn = document.createElement('button');
+          btn.className = `w-full text-left px-2.5 py-1.5 rounded-xl text-xs flex items-center justify-between gap-2 transition ${
+            isSelected
+              ? 'bg-blue-600/12 dark:bg-blue-500/20 text-blue-700 dark:text-blue-300 font-semibold ring-1 ring-blue-500/40'
+              : 'hover:bg-slate-200/60 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300'
+          }`;
+          btn.innerHTML = `
+            <span class="truncate">${lat.system.split(' ')[0]} <span class="font-mono font-bold">${lat.type}</span></span>
+            <span class="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold border ${meta.badge}">${lat.formula}</span>
+          `;
+          btn.addEventListener('click', () => {
+            selectLattice(idx);
+            // Close mobile sidebar after selection
+            if (window.innerWidth < 1024) {
+              document.getElementById('left-sidebar').classList.add('-translate-x-[120%]');
+            }
+          });
+          list.appendChild(btn);
+        });
+
+        sec.appendChild(list);
+        container.appendChild(sec);
+      });
+    }
+
+    function renderInfoCard() {
+      const lat = LATTICES[state.selectedIndex];
+      const meta = CENTERING_META[lat.type];
+      const card = document.getElementById('info-card');
+
+      card.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <span class="text-[11px] font-mono font-semibold text-slate-400">LATTICE #${lat.index} OF 14</span>
+            <h2 class="text-lg font-bold tracking-tight leading-snug">${lat.system}</h2>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg text-xs font-mono font-bold border shrink-0 ${meta.badge}">
+            ${lat.type} • ${meta.name}
+          </span>
+        </div>
+
+        <!-- Defining Symmetry -->
+        <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 mb-0.5">Defining Rotational Symmetry</div>
+          <div class="text-sm font-semibold text-amber-700 dark:text-amber-300">${lat.symmetry}</div>
+        </div>
+
+        <!-- Metric Conditions -->
+        <div class="grid grid-cols-2 gap-2">
+          <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Edges</div>
+            <div class="text-xs font-mono font-semibold mt-0.5">${lat.metricEdges}</div>
+          </div>
+          <div class="p-2.5 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-slate-400">Angles</div>
+            <div class="text-xs font-mono font-semibold mt-0.5">${lat.metricAngles}</div>
+          </div>
+        </div>
+
+        <!-- Dummy Cell Parameters -->
+        <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 space-y-1.5">
+          <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Dummy Cell Parameters</div>
+          <div class="grid grid-cols-3 gap-1 text-xs font-mono">
+            <div><span class="text-rose-500 font-bold">a</span>=${lat.a.toFixed(1)}</div>
+            <div><span class="text-emerald-500 font-bold">b</span>=${lat.b.toFixed(1)}</div>
+            <div><span class="text-sky-500 font-bold">c</span>=${lat.c.toFixed(1)}</div>
+            <div>α=${lat.alpha}°</div>
+            <div>β=${lat.beta}°</div>
+            <div>γ=${lat.gamma}°</div>
+          </div>
+        </div>
+
+        <!-- Dummy Formula & Stoichiometry -->
+        <div class="p-3 rounded-xl bg-slate-100/80 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/50 space-y-1.5">
+          <div class="flex items-center justify-between">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Dummy Formula & Z</span>
+            <span class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-slate-200/80 dark:bg-slate-700/80">${lat.formula} (Z = ${lat.Z})</span>
+          </div>
+          <p class="text-[11px] font-mono text-slate-600 dark:text-slate-300 leading-relaxed">${lat.stoichiometry}</p>
+          <div class="flex items-center gap-3 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block"></span>Corners (A)</span>
+            ${lat.type !== 'P' ? `<span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${meta.color}"></span>Centering (B)</span>` : ''}
+          </div>
+        </div>
+
+        <!-- Geometric Notes -->
+        <div class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          ${lat.notes}
+        </div>
+      `;
+
+      // Update header counter & special toggles
+      document.getElementById('lattice-counter').textContent = `${lat.index}/14`;
+      document.getElementById('toggle-hex-prism').classList.toggle('hidden', lat.id !== 'hexagonal-P');
+      document.getElementById('symmetry-hud-notice').classList.toggle(
+        'hidden',
+        !(lat.id === 'triclinic-P' && state.showSymmetry)
+      );
+    }
+
+    function updateToggleButtons() {
+      const setBtn = (id, active) => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        if (active) {
+          el.classList.add('bg-blue-600', 'text-white', 'shadow-sm');
+          el.classList.remove('text-slate-600', 'dark:text-slate-300', 'hover:bg-slate-200/80', 'dark:hover:bg-slate-700/80');
+        } else {
+          el.classList.remove('bg-blue-600', 'text-white', 'shadow-sm');
+          el.classList.add('text-slate-600', 'dark:text-slate-300', 'hover:bg-slate-200/80', 'dark:hover:bg-slate-700/80');
+        }
+      };
+
+      setBtn('toggle-spin', state.autoSpin);
+      setBtn('toggle-symmetry', state.showSymmetry);
+      setBtn('toggle-guides', state.showGuides);
+      setBtn('toggle-supercell', state.supercell);
+      setBtn('toggle-faces', state.showFaces);
+      setBtn('toggle-axes', state.showAxes);
+      setBtn('toggle-hex-prism', state.showHexPrism);
+    }
+
+    function selectLattice(idx) {
+      state.selectedIndex = (idx + LATTICES.length) % LATTICES.length;
+      state.selectedSymAxisIdx = 0;
+      state.symSpinning = false;
+      state.symAngleDeg = 0;
+      symStepAnim = null;
+      renderSidebar();
+      renderInfoCard();
+      rebuildInspectorLattice();
+    }
+
+    function setMode(newMode) {
+      state.mode = newMode;
+      const isGallery = newMode === 'gallery';
+
+      document.getElementById('inspector-ui').classList.toggle('hidden', isGallery);
+      document.getElementById('gallery-overlay').classList.toggle('hidden', !isGallery);
+      document.getElementById('header-nav-arrows').classList.toggle('hidden', isGallery);
+
+      const btnInsp = document.getElementById('btn-mode-inspector');
+      const btnGal = document.getElementById('btn-mode-gallery');
+      if (isGallery) {
+        btnGal.classList.add('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        btnInsp.classList.remove('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+      } else {
+        btnInsp.classList.add('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+        btnGal.classList.remove('bg-white', 'dark:bg-slate-700', 'text-slate-900', 'dark:text-white', 'shadow-sm');
+      }
+      controls.enabled = !isGallery;
+    }
+
+    function applyTheme() {
+      document.documentElement.classList.toggle('dark', state.darkMode);
+      const bgHex = state.darkMode ? 0x0b1120 : 0xf4f6fa;
+      renderer.setClearColor(bgHex, 1);
+
+      // Update theme button label
+      const themeLabel = document.getElementById('theme-label');
+      if (themeLabel) themeLabel.textContent = state.darkMode ? 'Light' : 'Dark';
+
+      // Tune studio lighting for crisp Light vs Dark contrast
+      inspectorLights.amb.intensity = state.darkMode ? 0.75 : 0.95;
+      inspectorLights.key.intensity = state.darkMode ? 1.35 : 1.15;
+      inspectorLights.fill.color.setHex(state.darkMode ? 0x93c5fd : 0xe0f2fe);
+
+      rebuildInspectorLattice();
+      initGalleryScenes();
+    }
+
+    // =========================================================================
+    // 8. EVENT LISTENERS
+    // =========================================================================
+    document.getElementById('btn-mode-inspector').addEventListener('click', () => setMode('inspector'));
+    document.getElementById('btn-mode-gallery').addEventListener('click', () => setMode('gallery'));
+    document.getElementById('btn-prev').addEventListener('click', () => selectLattice(state.selectedIndex - 1));
+    document.getElementById('btn-next').addEventListener('click', () => selectLattice(state.selectedIndex + 1));
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      state.darkMode = !state.darkMode;
+      applyTheme();
+    });
+
+    document.getElementById('btn-sidebar-toggle').addEventListener('click', () => {
+      document.getElementById('left-sidebar').classList.toggle('-translate-x-[120%]');
+    });
+
+    // Toggles
+    document.getElementById('toggle-spin').addEventListener('click', () => {
+      state.autoSpin = !state.autoSpin;
+      controls.autoRotate = state.autoSpin;
+      updateToggleButtons();
+    });
+    document.getElementById('toggle-symmetry').addEventListener('click', () => {
+      state.showSymmetry = !state.showSymmetry;
+      updateToggleButtons();
+      renderInfoCard();
+      rebuildInspectorLattice();
+    });
+    document.getElementById('toggle-guides').addEventListener('click', () => {
+      state.showGuides = !state.showGuides;
+      updateToggleButtons();
+      rebuildInspectorLattice();
+    });
+    document.getElementById('toggle-supercell').addEventListener('click', () => {
+      state.supercell = !state.supercell;
+      updateToggleButtons();
+      rebuildInspectorLattice();
+      const dist = state.supercell ? 10.5 : 7.8;
+      animateCameraTo(inspectorCamera.position.clone().normalize().multiplyScalar(dist));
+    });
+    document.getElementById('toggle-faces').addEventListener('click', () => {
+      state.showFaces = !state.showFaces;
+      updateToggleButtons();
+      rebuildInspectorLattice();
+    });
+    document.getElementById('toggle-axes').addEventListener('click', () => {
+      state.showAxes = !state.showAxes;
+      updateToggleButtons();
+      rebuildInspectorLattice();
+    });
+    document.getElementById('toggle-hex-prism').addEventListener('click', () => {
+      state.showHexPrism = !state.showHexPrism;
+      updateToggleButtons();
+      rebuildInspectorLattice();
+    });
+
+    // Symmetry Axis Rotation Controls
+    document.getElementById('btn-sym-spin').addEventListener('click', () => {
+      state.symSpinning = !state.symSpinning;
+      symStepAnim = null;
+      if (state.symSpinning && !state.showSymmetry) {
+        state.showSymmetry = true;
+        updateToggleButtons();
+        renderInfoCard();
+        rebuildInspectorLattice();
+      }
+      renderSymmetryControls();
+    });
+
+    document.getElementById('btn-sym-step').addEventListener('click', () => {
+      const ax = currentSymAxes[state.selectedSymAxisIdx];
+      if (!ax) return;
+      state.symSpinning = false;
+      if (!state.showSymmetry) {
+        state.showSymmetry = true;
+        updateToggleButtons();
+        renderInfoCard();
+        rebuildInspectorLattice();
+      }
+      const startDeg = state.symAngleDeg;
+      const endDeg = startDeg + ax.stepDeg;
+      symStepAnim = { startDeg, endDeg, progress: 0, fold: ax.fold, stepDeg: ax.stepDeg };
+      renderSymmetryControls();
+    });
+
+    document.getElementById('btn-sym-look').addEventListener('click', () => {
+      const ax = currentSymAxes[state.selectedSymAxisIdx];
+      if (!ax) return;
+      const dist = state.supercell ? 10.5 : 7.5;
+      // Add tiny epsilon if strictly vertical to prevent OrbitControls gimbal lock
+      const offset = ax.dir.clone().multiplyScalar(dist);
+      if (Math.abs(ax.dir.x) < 1e-3 && Math.abs(ax.dir.z) < 1e-3) {
+        offset.x += 0.01;
+        offset.z += 0.01;
+      }
+      animateCameraTo(ax.pivot.clone().add(offset), ax.pivot.clone());
+    });
+
+    document.getElementById('btn-sym-reset').addEventListener('click', () => {
+      state.symSpinning = false;
+      symStepAnim = null;
+      state.symAngleDeg = 0;
+      applyCrystalSymmetryRotation();
+      renderSymmetryControls();
+    });
+
+    // Camera Presets
+    document.querySelectorAll('.cam-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.cam;
+        const lat = LATTICES[state.selectedIndex];
+        const basis = getBasisVectors(lat);
+        const dist = state.supercell ? 10.5 : 7.5;
+
+        if (preset === 'iso') {
+          animateCameraTo(new THREE.Vector3(4.8, 3.6, 5.4).normalize().multiplyScalar(dist));
+        } else if (preset === 'a') {
+          animateCameraTo(basis.aVec.clone().normalize().multiplyScalar(dist));
+        } else if (preset === 'b') {
+          animateCameraTo(basis.bVec.clone().normalize().multiplyScalar(dist));
+        } else if (preset === 'c') {
+          const cDir = basis.cVec.clone().normalize();
+          // Slight offset to avoid gimbal lock when looking straight down +Y
+          animateCameraTo(cDir.multiplyScalar(dist).add(new THREE.Vector3(0.01, 0, 0.01)));
+        }
+      });
+    });
+
+    document.getElementById('btn-reset-cam').addEventListener('click', () => {
+      const dist = state.supercell ? 10.5 : 7.5;
+      animateCameraTo(new THREE.Vector3(4.8, 3.6, 5.4).normalize().multiplyScalar(dist), new THREE.Vector3(0, 0, 0));
+    });
+
+    // Keyboard Shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+      if (e.code === 'ArrowRight' && state.mode === 'inspector') {
+        selectLattice(state.selectedIndex + 1);
+      } else if (e.code === 'ArrowLeft' && state.mode === 'inspector') {
+        selectLattice(state.selectedIndex - 1);
+      } else if (e.code === 'Space' && state.mode === 'inspector') {
+        e.preventDefault();
+        state.autoSpin = !state.autoSpin;
+        controls.autoRotate = state.autoSpin;
+        updateToggleButtons();
+      } else if (e.key.toLowerCase() === 'g') {
+        setMode(state.mode === 'inspector' ? 'gallery' : 'inspector');
+      }
+    });
+
+    // Resize Handling
+    window.addEventListener('resize', () => {
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      renderer.setSize(w, h);
+      inspectorCamera.aspect = w / h;
+      inspectorCamera.updateProjectionMatrix();
+    });
+
+    // =========================================================================
+    // 9. ANIMATION LOOP (INSPECTOR + SCISSOR-TEST GALLERY)
+    // =========================================================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+
+      if (state.mode === 'inspector') {
+        // Smooth symmetry step animation
+        if (symStepAnim) {
+          symStepAnim.progress = Math.min(1, symStepAnim.progress + 0.045);
+          const t = 1 - Math.pow(1 - symStepAnim.progress, 3);
+          state.symAngleDeg = symStepAnim.startDeg + (symStepAnim.endDeg - symStepAnim.startDeg) * t;
+          applyCrystalSymmetryRotation();
+          if (symStepAnim.progress >= 1) {
+            const normDeg = ((Math.round(state.symAngleDeg) % 360) + 360) % 360;
+            const msg = symStepAnim.fold === 1
+              ? `360° — Identity (1-fold)`
+              : `${normDeg === 0 ? 360 : normDeg}° — Invariant!`;
+            showInvariantToast(msg);
+            symStepAnim = null;
+          }
+        } else if (state.symSpinning) {
+          state.symAngleDeg = (state.symAngleDeg + 0.85) % 360;
+          applyCrystalSymmetryRotation();
+        }
+
+        // Smooth camera preset interpolation
+        if (camAnim) {
+          camAnim.progress = Math.min(1, camAnim.progress + 0.075);
+          const t = 1 - Math.pow(1 - camAnim.progress, 3); // easeOutCubic
+          inspectorCamera.position.lerpVectors(camAnim.startPos, camAnim.endPos, t);
+          controls.target.lerpVectors(camAnim.startTarget, camAnim.endTarget, t);
+          if (camAnim.progress >= 1) camAnim = null;
+        }
+
+        controls.update();
+        renderer.setScissorTest(false);
+        renderer.setViewport(0, 0, w, h);
+        renderer.render(inspectorScene, inspectorCamera);
+      } else {
+        // Gallery Mode: Single shared WebGLRenderer with Scissor Test
+        renderer.setScissorTest(false);
+        renderer.clear();
+        renderer.setScissorTest(true);
+
+        const headerHeight = 56;
+        for (const item of galleryItems) {
+          const rect = item.viewportEl.getBoundingClientRect();
+          // Skip cards scrolled completely off-screen or behind top header
+          if (rect.bottom < headerHeight || rect.top > h || rect.right < 0 || rect.left > w) {
+            continue;
+          }
+
+          const width = rect.right - rect.left;
+          const height = rect.bottom - rect.top;
+          const left = rect.left;
+          const bottom = h - rect.bottom;
+
+          item.group.rotation.y += 0.008;
+          item.camera.aspect = width / height;
+          item.camera.updateProjectionMatrix();
+
+          renderer.setViewport(left, bottom, width, height);
+          renderer.setScissor(left, bottom, width, height);
+          renderer.render(item.scene, item.camera);
+        }
+      }
+    }
+
+    // =========================================================================
+    // 10. INITIALIZE ON WINDOW LOAD
+    // =========================================================================
+    window.onload = () => {
+      updateToggleButtons();
+      applyTheme();
+      selectLattice(0);
+      animate();
+    };
+  </script>
+</body>
+</html>
